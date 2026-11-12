@@ -1,0 +1,106 @@
+# CoverOps Marketplace kit: reusable Terraform pipeline. Apache 2.0.
+# Pull request: fmt, validate and plan, with the plan posted as a comment.
+# Push to main: plan and apply, after a reviewer approves the GitHub environment.
+# AWS by OIDC: no access keys anywhere.
+name: terraform
+
+on:
+  workflow_call:
+    inputs:
+      aws-region:
+        description: AWS region, e.g. ap-south-1
+        type: string
+        required: true
+      plan-role-arn:
+        description: The kit's plan_role_arn output
+        type: string
+        required: true
+      apply-role-arn:
+        description: The kit's apply_role_arn output
+        type: string
+        required: true
+      working-directory:
+        description: Folder holding your Terraform code
+        type: string
+        default: "."
+      github-environment:
+        description: GitHub environment that gates apply (must match the kit's github_environment)
+        type: string
+        default: production
+      terraform-version:
+        description: Terraform version to install
+        type: string
+        default: "1.16.1"
+
+permissions: {}
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ inputs.plan-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+      - run: terraform init -input=false
+      - run: terraform validate -no-color
+      - id: plan
+        run: |
+          set -o pipefail
+          terraform plan -input=false -no-color -lock-timeout=5m 2>&1 | tee plan.txt
+      - name: Post the plan on the pull request
+        if: ${{ !cancelled() && steps.plan.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          DIR: ${{ inputs.working-directory }}
+          OUTCOME: ${{ steps.plan.outcome }}
+        run: |
+          {
+            echo "### Terraform plan for \`$DIR\`: $OUTCOME"
+            echo '```'
+            tail -c 60000 plan.txt
+            echo '```'
+          } > comment.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+  apply:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.github-environment }}
+    concurrency:
+      group: terraform-apply-${{ inputs.working-directory }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ inputs.apply-role-arn }}
+          aws-region: ${{ inputs.aws-region }}
+      - run: terraform init -input=false
+      - run: terraform plan -input=false -no-color -lock-timeout=5m -out=tfplan
+      - run: terraform apply -input=false -no-color -lock-timeout=5m tfplan
