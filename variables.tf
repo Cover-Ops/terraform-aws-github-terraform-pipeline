@@ -47,7 +47,27 @@ variable "apply_policy_arns" {
   type        = list(string)
   validation {
     condition     = length(var.apply_policy_arns) > 0
-    error_message = "Give at least one policy ARN."
+    error_message = "Name the policies the apply role may use (nothing is granted by default), e.g. AmazonEC2FullAccess and AmazonS3FullAccess. AdministratorAccess is allowed as an explicit choice."
+  }
+}
+
+variable "plan_policy_arns" {
+  description = "Managed policies for the plan role. null gives AWS ReadOnlyAccess, which can read most of the account including S3 objects; name narrower ones to limit what a pull request can see."
+  type        = list(string)
+  default     = null
+  validation {
+    condition     = var.plan_policy_arns == null ? true : length(var.plan_policy_arns) > 0
+    error_message = "Give at least one policy ARN, or leave plan_policy_arns null for ReadOnlyAccess."
+  }
+}
+
+variable "state_key_prefix" {
+  description = "The state keys this pipeline may read and write, e.g. infra/. Empty means the whole bucket."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.state_key_prefix == "" || can(regex("^[A-Za-z0-9!_.*'()/-]+/$", var.state_key_prefix))
+    error_message = "End the prefix with a slash, e.g. infra/."
   }
 }
 

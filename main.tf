@@ -21,6 +21,8 @@ locals {
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
   state_bucket      = var.state_bucket == null ? aws_s3_bucket.state[0].id : var.state_bucket
   state_bucket_arn  = "arn:${data.aws_partition.this.partition}:s3:::${local.state_bucket}"
+  state_objects     = "${local.state_bucket_arn}/${var.state_key_prefix}*"
+  plan_policy_arns  = var.plan_policy_arns != null ? var.plan_policy_arns : ["arn:${data.aws_partition.this.partition}:iam::aws:policy/ReadOnlyAccess"]
 
   # GitHub's subject claim: who is asking.
   subjects = {
@@ -74,10 +76,17 @@ resource "aws_iam_role" "this" {
   tags               = local.tags
 }
 
-# Plan reads everything; apply gets what you allow.
+# Plan reads what you allow (ReadOnlyAccess unless you name narrower policies); apply changes what you allow.
 resource "aws_iam_role_policy_attachment" "plan" {
+  for_each   = toset(local.plan_policy_arns)
   role       = aws_iam_role.this["plan"].name
-  policy_arn = "arn:${data.aws_partition.this.partition}:iam::aws:policy/ReadOnlyAccess"
+  policy_arn = each.value
+}
+
+# 0.1.0 attached ReadOnlyAccess as a single resource: keep it attached across the upgrade.
+moved {
+  from = aws_iam_role_policy_attachment.plan
+  to   = aws_iam_role_policy_attachment.plan["arn:aws:iam::aws:policy/ReadOnlyAccess"]
 }
 
 resource "aws_iam_role_policy_attachment" "apply" {
@@ -92,15 +101,23 @@ data "aws_iam_policy_document" "state" {
   statement {
     actions   = ["s3:ListBucket"]
     resources = [local.state_bucket_arn]
+    dynamic "condition" {
+      for_each = var.state_key_prefix == "" ? [] : [1]
+      content {
+        test     = "StringLike"
+        variable = "s3:prefix"
+        values   = ["${var.state_key_prefix}*"]
+      }
+    }
   }
   statement {
     actions   = ["s3:GetObject"]
-    resources = ["${local.state_bucket_arn}/*"]
+    resources = [local.state_objects]
   }
   # Plan only takes and releases the lock; apply also writes state.
   statement {
     actions   = ["s3:PutObject", "s3:DeleteObject"]
-    resources = [each.key == "plan" ? "${local.state_bucket_arn}/*.tflock" : "${local.state_bucket_arn}/*"]
+    resources = [each.key == "plan" ? "${local.state_objects}.tflock" : local.state_objects]
   }
 }
 

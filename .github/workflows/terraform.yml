@@ -31,6 +31,10 @@ on:
         description: Terraform version to install
         type: string
         default: "1.16.1"
+      post-plan-comment:
+        description: Post the plan on the pull request. Plans show values not marked sensitive; turn this off if those must not be in comments.
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -46,13 +50,13 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: ${{ inputs.terraform-version }}
           terraform_wrapper: false
       - run: terraform fmt -check -recursive
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
         with:
           role-to-assume: ${{ inputs.plan-role-arn }}
           aws-region: ${{ inputs.aws-region }}
@@ -63,7 +67,7 @@ jobs:
           set -o pipefail
           terraform plan -input=false -no-color -lock-timeout=5m 2>&1 | tee plan.txt
       - name: Post the plan on the pull request
-        if: ${{ !cancelled() && steps.plan.outcome != 'skipped' }}
+        if: ${{ inputs.post-plan-comment && !cancelled() && steps.plan.outcome != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -92,12 +96,12 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: ${{ inputs.terraform-version }}
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5.1.1
         with:
           role-to-assume: ${{ inputs.apply-role-arn }}
           aws-region: ${{ inputs.aws-region }}

@@ -22,15 +22,16 @@ provider "aws" {
 
 module "pipeline" {
   source = "../.."
-  # After publishing: source = "github.com/Cover-Ops/terraform-aws-github-terraform-pipeline?ref=v0.1.0"
+  # After publishing: source = "github.com/Cover-Ops/terraform-aws-github-terraform-pipeline?ref=v0.2.0"
 
   project     = local.project
   environment = local.environment
   owner       = local.owner
   github_repo = "acme/infra"
 
-  # Broad, to start. Narrow it to the services your Terraform manages.
-  apply_policy_arns = ["arn:aws:iam::aws:policy/AdministratorAccess"]
+  # Only what this Terraform manages. AdministratorAccess is allowed, as a choice you write here.
+  apply_policy_arns = ["arn:aws:iam::aws:policy/AmazonEC2FullAccess", "arn:aws:iam::aws:policy/AmazonS3FullAccess"]
+  state_key_prefix  = "infra/"
 }
 
 output "plan_role_arn" {
